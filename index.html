@@ -253,7 +253,7 @@ details.panel[open]>summary{margin-bottom:.8rem}
 
   <!-- INICIO -->
   <main id="v-home" class="view" hidden>
-    <div class="top"><div class="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="var(--accent)"/><path d="M12 15h24M12 24h17M12 33h10" stroke="var(--paper)" stroke-width="4" stroke-linecap="round"/><circle cx="36" cy="33" r="5" fill="var(--mark)"/></svg>Docents<b>CV</b></div></div>
+    <div class="top"><div class="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="var(--accent)"/><path d="M12 15h24M12 24h17M12 33h10" stroke="var(--paper)" stroke-width="4" stroke-linecap="round"/><circle cx="36" cy="33" r="5" fill="var(--mark)"/></svg>Docents<b>CV</b></div><button type="button" class="link lang-btn">VAL</button></div>
     <section class="home-hero">
       <div class="k">Interinos · Comunitat Valenciana</div>
       <h1>Descubre tus <em>opciones reales</em> de conseguir plaza</h1>
@@ -281,7 +281,7 @@ details.panel[open]>summary{margin-bottom:.8rem}
 
   <!-- CONSULTA -->
   <main id="v-consulta" class="view" hidden>
-    <div class="top"><div class="brand">Docents<b>CV</b></div></div>
+    <div class="top"><div class="brand">Docents<b>CV</b></div><button type="button" class="link lang-btn">VAL</button></div>
     <h1>Consulta</h1>
     <div class="hero" id="hero"><div class="skel sk-hero" style="background:rgba(255,255,255,.18)"></div></div>
     <p class="note" id="fresh-cons" style="margin:.4rem 0 0"></p>
@@ -374,7 +374,7 @@ details.panel[open]>summary{margin-bottom:.8rem}
 
   <!-- ACCESO -->
   <main id="v-auth" class="view" hidden>
-    <div class="top"><div class="brand">Docents<b>CV</b></div></div>
+    <div class="top"><div class="brand">Docents<b>CV</b></div><button type="button" class="link lang-btn">VAL</button></div>
     <h1 id="au-title">Entrar</h1>
     <div class="panel" style="max-width:26rem">
       <p class="au-gate" id="au-gate" role="status" hidden></p>
@@ -392,7 +392,8 @@ details.panel[open]>summary{margin-bottom:.8rem}
   <!-- MI APARTADO -->
   <main id="v-apartado" class="view" hidden>
     <div class="top" style="position:relative"><div class="brand">Docents<b>CV</b></div>
-      <button class="who-btn" id="av-btn" aria-label="Menú de usuario" aria-haspopup="true" aria-expanded="false">?</button>
+      <div style="display:flex;align-items:center;gap:.6rem"><button type="button" class="link lang-btn">VAL</button>
+      <button class="who-btn" id="av-btn" aria-label="Menú de usuario" aria-haspopup="true" aria-expanded="false">?</button></div>
       <div class="menu" id="menu-us" hidden><div class="em" id="who"></div><button id="ad-go" hidden>Administración</button><button id="mn-aj">⚙️ Ajustes y avisos</button><button id="mn-msg">💬 Sugerencias y reclamaciones</button><button id="mn-del">Eliminar mi cuenta</button><button id="logout">Salir</button></div></div>
     <div class="hola" id="perfil"></div>
     <details class="panel" id="ua-panel" hidden>
@@ -447,7 +448,7 @@ details.panel[open]>summary{margin-bottom:.8rem}
   </main>
 
   <main id="v-admin" class="view" hidden>
-    <div class="top"><div class="brand">Docents<b>CV</b></div><div><button class="link" data-go="apartado">← Mi apartado</button></div></div>
+    <div class="top"><div class="brand">Docents<b>CV</b></div><div style="display:flex;align-items:center;gap:.6rem"><button type="button" class="link lang-btn">VAL</button><button class="link" data-go="apartado">← Mi apartado</button></div></div>
     <h1>Administración</h1>
     <details class="panel" id="adm-sis">
       <summary id="sis-sum">Estado del sistema</summary>
@@ -1444,6 +1445,33 @@ $("ref-cons-go").onclick = async () => {
   if (!session) { show("auth"); authMode("registro"); authAviso("Crea tu cuenta gratis: tendrás " + DIAS_PRUEBA + " días de prueba y tu código para invitar."); return; }
   show("apartado"); setTimeout(() => cfgAbrir("ajustes"), 1200);
 };
+async function tgInit() {
+  const txt = $("tg-txt"), btn = $("tg-btn"), quitar = $("tg-quitar");
+  if (!txt) return;
+  btn.hidden = true; quitar.hidden = true; txt.textContent = "Comprobando…";
+  try {
+    const { data, error } = await sb.rpc("telegram_mi_estado");
+    const r = data && data[0];
+    if (error || !r) { txt.textContent = "No se pudo comprobar el estado."; return; }
+    if (r.vinculado) {
+      txt.textContent = r.activo
+        ? "Vinculado: el bot de Telegram te escribe, solo a ti, cuando salen plazas de tus bolsas y cada miércoles tu posición."
+        : "Vinculado, pero en pausa (lo pausaste con /parar en el bot). Envía /reanudar al bot para volver a recibir avisos.";
+      quitar.hidden = false;
+      quitar.onclick = async () => {
+        if (!confirm("¿Desvincular tu cuenta de Telegram? Dejarás de recibir avisos por ahí.")) return;
+        const { error: e2 } = await sb.rpc("telegram_desvincular");
+        if (e2) { txt.textContent = "No se pudo desvincular: " + e2.message; return; }
+        tgInit();
+      };
+    } else {
+      txt.textContent = "Recibe un aviso por Telegram, solo para ti, cuando salgan plazas de tus bolsas y cada miércoles cuántas personas tienes delante.";
+      btn.href = "https://t.me/docentscv_robot?start=" + r.codigo;
+      btn.hidden = false;
+      btn.onclick = () => setTimeout(tgInit, 4000);
+    }
+  } catch (e) { txt.textContent = "No se pudo comprobar el estado."; }
+}
 async function refInit() {
   const body = $("ref-body"); if (!body) return;
   const { data, error } = await sb.rpc("mi_referidos");
@@ -1555,6 +1583,7 @@ async function renderApartado() {
     <label class="chk"><input type="checkbox" id="av-chk" disabled><span>Avisarme por email cuando salgan plazas ofertadas en mis bolsas</span></label><p class="note" id="av-msg" role="status" style="margin:.2rem 0 0"></p>
     <label class="chk"><input type="checkbox" id="rs-chk" disabled><span>📊 Mandarme un resumen semanal (domingo por la tarde): cómo ha cambiado mi puesto y cuántas plazas han salido en mis bolsas</span></label><p class="note" id="rs-msg" role="status" style="margin:.2rem 0 0"></p>
     <div class="panel" id="push-box" style="margin:.8rem 0 0"><b>🔔 Avisos en este dispositivo</b><p class="note" id="push-txt" style="margin:.3rem 0 .5rem">Comprobando…</p><button class="btn" id="push-btn" hidden>Activar notificaciones</button></div>
+    <div class="panel" id="tg-box" style="margin:.8rem 0 0"><b>📲 Avisos por Telegram</b><p class="note" id="tg-txt" style="margin:.3rem 0 .5rem">Comprobando…</p><a class="btn" id="tg-btn" target="_blank" rel="noopener" style="text-decoration:none" hidden>Recibir avisos en Telegram</a><button class="link" id="tg-quitar" hidden>Desvincular Telegram</button></div>
     <div class="panel" id="dom-box" style="margin:.8rem 0 0"><b>📍 Mi domicilio</b>
       <p class="note" style="margin:.3rem 0 .5rem">Sirve para calcular la distancia y el tiempo hasta cada centro. Solo guardamos una ubicación aproximada (coordenadas), <strong>no la dirección escrita</strong>. Puedes borrarla cuando quieras.</p>
       <p class="note" id="dom-txt" style="margin:0 0 .5rem"></p>
@@ -1585,7 +1614,7 @@ async function renderApartado() {
       rs.onchange = async () => { const { data, error } = await sb.rpc("guardar_resumen", { p_on: rs.checked }); $("rs-msg").textContent = error || data !== "ok" ? "No se pudo guardar." : (rs.checked ? "Resumen semanal activado. Te llega por notificación (si la tienes activa) y por email (si tienes marcados los avisos por email)." : "Resumen semanal desactivado."); };
     } else $("rs-msg").textContent = "Disponible en breve.";
   } catch (e) {}
-  pushInit(); domInit(); refInit();
+  pushInit(); domInit(); refInit(); tgInit();
   if (ADMIN && $("adesp")) $("adesp").onclick = () => pedirEsp(true);
   if (ADMIN) { $("sim-p").onclick = () => { SIM = "prueba"; renderApartado(); }; $("sim-f").onclick = () => { SIM = "fin"; renderApartado(); }; $("sim-n").onclick = () => { SIM = null; renderApartado(); }; }
   if (ADMIN) $("adn-ok").onclick = async () => {
@@ -2240,6 +2269,7 @@ async function situacion() {
 }
 </script>
 <script>if ("serviceWorker" in navigator) addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });</script>
+<script src="i18n.js"></script>
 
 </body>
 </html>
