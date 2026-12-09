@@ -403,6 +403,25 @@ details.panel[open]>summary{margin-bottom:.8rem}
       <button class="who-btn" id="av-btn" aria-label="Menú de usuario" aria-haspopup="true" aria-expanded="false">?</button></div>
       <div class="menu" id="menu-us" hidden><div class="em" id="who"></div><button id="ad-go" hidden>Administración</button><button id="mn-aj">⚙️ Ajustes y avisos</button><button id="mn-msg">💬 Sugerencias y reclamaciones</button><button id="mn-del">Eliminar mi cuenta</button><button id="logout">Salir</button></div></div>
     <div class="hola" id="perfil"></div>
+    <div class="panel" id="activa-box" hidden style="border:2px solid var(--blu)">
+      <b>🔔📲✉️ Activa tus avisos, solo para ti</b>
+      <p class="note" style="margin:.3rem 0 .7rem">Para que no se te escape ninguna plaza: activa estos avisos sobre tus bolsas y tu posición (los que quieras). Tardan diez segundos.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:1.2rem">
+        <div style="flex:1 1 200px">
+          <p class="note push-txt" style="margin:0 0 .5rem">Comprobando…</p>
+          <button class="btn push-btn" hidden>Activar notificaciones</button>
+        </div>
+        <div style="flex:1 1 200px">
+          <p class="note tg-txt" style="margin:0 0 .5rem">Comprobando…</p>
+          <a class="btn tg-btn" target="_blank" rel="noopener" style="text-decoration:none" hidden>Recibir avisos en Telegram</a>
+          <button class="link tg-quitar" hidden>Desvincular Telegram</button>
+        </div>
+        <div style="flex:1 1 200px">
+          <p class="note email-txt" style="margin:0 0 .5rem">Comprobando…</p>
+          <button class="btn email-btn" hidden>Activar avisos por email</button>
+        </div>
+      </div>
+    </div>
     <details class="panel" id="ua-panel" hidden>
       <summary id="ua-sum">Última adjudicación</summary>
       <p class="note" id="ua-dom" style="margin:.2rem 0 .5rem"></p>
@@ -705,23 +724,51 @@ async function homeHoy() {
 }
 /* ---------- notificaciones push (solo si la persona las activa en este dispositivo) ---------- */
 const b64u = b => { const p = "=".repeat((4 - b.length % 4) % 4), r = atob((b + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+let PUSH_ACTIVO = null, TG_ACTIVO = null, EMAIL_ACTIVO = null;
+function revisarActivaBox() {
+  const box = $("activa-box"); if (!box) return;
+  if (PUSH_ACTIVO === true && TG_ACTIVO === true && EMAIL_ACTIVO === true) box.hidden = true;
+}
+function pintarEmailActivo(v) {
+  EMAIL_ACTIVO = v;
+  const chk = $("av-chk"); if (chk) { chk.checked = v; chk.disabled = false; }
+  document.querySelectorAll(".email-txt").forEach(t => t.textContent = v
+    ? "Activados: te avisaremos por email cuando te adjudiquen una plaza, vuelvas a la bolsa, salgan plazas de tus especialidades, y cada domingo con tu posición."
+    : "Recibe un correo cuando te adjudiquen una plaza, vuelvas a la bolsa, salgan plazas de tus especialidades, y un resumen cada domingo con tu posición. Es opcional y puedes desactivarlo cuando quieras.");
+  document.querySelectorAll(".email-btn").forEach(b => { b.textContent = v ? "Desactivar avisos por email" : "Activar avisos por email"; b.hidden = false; });
+  revisarActivaBox();
+}
+async function emailToggle(v) {
+  const btns = [...document.querySelectorAll(".email-btn")]; btns.forEach(b => b.disabled = true);
+  const { error } = await sb.from("perfiles").upsert({ id: USER.id, avisos: v });
+  btns.forEach(b => b.disabled = false);
+  if (error) { document.querySelectorAll(".email-txt").forEach(t => t.textContent = "No se pudo guardar: " + error.message); if ($("av-msg")) $("av-msg").textContent = "No se pudo guardar: " + error.message; return; }
+  pintarEmailActivo(v);
+  if ($("av-msg")) $("av-msg").textContent = v ? "Avisos activados." : "Avisos desactivados.";
+}
 async function pushInit() {
-  const txt = $("push-txt"), btn = $("push-btn"); if (!txt) return;
+  const txts = [...document.querySelectorAll(".push-txt")], btns = [...document.querySelectorAll(".push-btn")];
+  if (!txts.length) return;
+  const setTxt = s => txts.forEach(t => t.textContent = s);
   const ok = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-  if (!ok) { txt.textContent = /iPhone|iPad/i.test(navigator.userAgent) ? "En iPhone, añade primero la web a tu pantalla de inicio (Compartir → «Añadir a pantalla de inicio») y ábrela desde allí." : "Este navegador no admite notificaciones."; return; }
-  if (Notification.permission === "denied") { txt.textContent = "Las notificaciones están bloqueadas en este navegador. Permítelas en los ajustes del sitio para poder activarlas."; return; }
+  if (!ok) { setTxt(/iPhone|iPad/i.test(navigator.userAgent) ? "En iPhone, añade primero la web a tu pantalla de inicio (Compartir → «Añadir a pantalla de inicio») y ábrela desde allí." : "Este navegador no admite notificaciones."); return; }
+  if (Notification.permission === "denied") { setTxt("Las notificaciones están bloqueadas en este navegador. Permítelas en los ajustes del sitio para poder activarlas."); return; }
   let reg, sub = null, activo = false;
-  try { reg = await navigator.serviceWorker.ready; sub = await reg.pushManager.getSubscription(); if (sub) activo = !!(await sb.rpc("push_activo", { p_endpoint: sub.endpoint })).data; } catch (e) { txt.textContent = "No se pudo comprobar el estado de las notificaciones."; return; }
-  const pintar = () => { txt.textContent = activo ? "Activadas: te avisaremos en este dispositivo cuando se publiquen plazas ofertadas en tus bolsas." : "Recibe un aviso en este dispositivo cuando se publiquen plazas ofertadas en tus bolsas. Es opcional y puedes desactivarlo cuando quieras."; btn.textContent = activo ? "Desactivar notificaciones" : "Activar notificaciones"; btn.hidden = false; };
+  try { reg = await navigator.serviceWorker.ready; sub = await reg.pushManager.getSubscription(); if (sub) activo = !!(await sb.rpc("push_activo", { p_endpoint: sub.endpoint })).data; } catch (e) { setTxt("No se pudo comprobar el estado de las notificaciones."); return; }
+  const pintar = () => {
+    setTxt(activo ? "Activadas: te avisaremos en este dispositivo cuando se publiquen plazas ofertadas en tus bolsas." : "Recibe un aviso en este dispositivo cuando se publiquen plazas ofertadas en tus bolsas. Es opcional y puedes desactivarlo cuando quieras.");
+    btns.forEach(b => { b.textContent = activo ? "Desactivar notificaciones" : "Activar notificaciones"; b.hidden = false; });
+    PUSH_ACTIVO = activo; revisarActivaBox();
+  };
   pintar();
-  btn.onclick = async () => {
-    btn.disabled = true;
+  btns.forEach(btn => btn.onclick = async () => {
+    btns.forEach(b => b.disabled = true);
     try {
       if (activo) {
         const s = await reg.pushManager.getSubscription(); if (s) { await sb.rpc("quitar_push", { p_endpoint: s.endpoint }); await s.unsubscribe(); } activo = false;
       } else {
-        if ((await Notification.requestPermission()) !== "granted") { txt.textContent = "No has dado permiso. Puedes volver a intentarlo cuando quieras."; btn.disabled = false; return; }
-        const k = (await sb.rpc("vapid_publica")).data; if (!k) { txt.textContent = "Las notificaciones aún no están disponibles. Inténtalo más tarde."; btn.disabled = false; return; }
+        if ((await Notification.requestPermission()) !== "granted") { setTxt("No has dado permiso. Puedes volver a intentarlo cuando quieras."); btns.forEach(b => b.disabled = false); return; }
+        const k = (await sb.rpc("vapid_publica")).data; if (!k) { setTxt("Las notificaciones aún no están disponibles. Inténtalo más tarde."); btns.forEach(b => b.disabled = false); return; }
         let s; try { s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k) }); }
         catch (e1) { try { const v = await reg.pushManager.getSubscription(); if (v) await v.unsubscribe(); } catch (e2) {} await new Promise(r => setTimeout(r, 1500)); s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(k) }); }
         const j = s.toJSON();
@@ -729,9 +776,9 @@ async function pushInit() {
         activo = true;
       }
       pintar();
-    } catch (e) { const m = e && e.message ? e.message : "error"; txt.textContent = /push service|AbortError|registration failed/i.test(m + (e && e.name || "")) ? "Tu móvil no ha podido registrarse en el servicio de notificaciones de Google. Comprueba que tienes internet, que Google Play Services está actualizado y que no hay ahorro de batería o datos que bloquee la app; luego pulsa de nuevo. Si sigue igual, prueba a abrir esta web desde Chrome." : "No se pudo completar: " + m; }
-    btn.disabled = false;
-  };
+    } catch (e) { const m = e && e.message ? e.message : "error"; setTxt(/push service|AbortError|registration failed/i.test(m + (e && e.name || "")) ? "Tu móvil no ha podido registrarse en el servicio de notificaciones de Google. Comprueba que tienes internet, que Google Play Services está actualizado y que no hay ahorro de batería o datos que bloquee la app; luego pulsa de nuevo. Si sigue igual, prueba a abrir esta web desde Chrome." : "No se pudo completar: " + m); }
+    btns.forEach(b => b.disabled = false);
+  });
 }
 /* ---------- arranque ---------- */
 async function init() {
@@ -1453,31 +1500,31 @@ $("ref-cons-go").onclick = async () => {
   show("apartado"); setTimeout(() => cfgAbrir("ajustes"), 1200);
 };
 async function tgInit() {
-  const txt = $("tg-txt"), btn = $("tg-btn"), quitar = $("tg-quitar");
-  if (!txt) return;
-  btn.hidden = true; quitar.hidden = true; txt.textContent = "Comprobando…";
+  const txts = [...document.querySelectorAll(".tg-txt")], btns = [...document.querySelectorAll(".tg-btn")], quitars = [...document.querySelectorAll(".tg-quitar")];
+  if (!txts.length) return;
+  const setTxt = s => txts.forEach(t => t.textContent = s);
+  btns.forEach(b => b.hidden = true); quitars.forEach(q => q.hidden = true); setTxt("Comprobando…");
   try {
     const { data, error } = await sb.rpc("telegram_mi_estado");
     const r = data && data[0];
-    if (error || !r) { txt.textContent = "No se pudo comprobar el estado."; return; }
+    if (error || !r) { setTxt("No se pudo comprobar el estado."); return; }
     if (r.vinculado) {
-      txt.textContent = r.activo
+      setTxt(r.activo
         ? "Vinculado: el bot de Telegram te escribe, solo a ti, cuando salen plazas de tus bolsas y cada miércoles tu posición."
-        : "Vinculado, pero en pausa (lo pausaste con /parar en el bot). Envía /reanudar al bot para volver a recibir avisos.";
-      quitar.hidden = false;
-      quitar.onclick = async () => {
+        : "Vinculado, pero en pausa (lo pausaste con /parar en el bot). Envía /reanudar al bot para volver a recibir avisos.");
+      TG_ACTIVO = !!r.activo; revisarActivaBox();
+      quitars.forEach(q => { q.hidden = false; q.onclick = async () => {
         if (!confirm("¿Desvincular tu cuenta de Telegram? Dejarás de recibir avisos por ahí.")) return;
         const { error: e2 } = await sb.rpc("telegram_desvincular");
-        if (e2) { txt.textContent = "No se pudo desvincular: " + e2.message; return; }
+        if (e2) { setTxt("No se pudo desvincular: " + e2.message); return; }
         tgInit();
-      };
+      }; });
     } else {
-      txt.textContent = "Recibe un aviso por Telegram, solo para ti, cuando salgan plazas de tus bolsas y cada miércoles cuántas personas tienes delante.";
-      btn.href = "https://t.me/docentscv_robot?start=" + r.codigo;
-      btn.hidden = false;
-      btn.onclick = () => setTimeout(tgInit, 4000);
+      setTxt("Recibe un aviso por Telegram, solo para ti, cuando salgan plazas de tus bolsas y cada miércoles cuántas personas tienes delante.");
+      TG_ACTIVO = false; revisarActivaBox();
+      btns.forEach(b => { b.href = "https://t.me/docentscv_robot?start=" + r.codigo; b.hidden = false; b.onclick = () => setTimeout(tgInit, 4000); });
     }
-  } catch (e) { txt.textContent = "No se pudo comprobar el estado."; }
+  } catch (e) { setTxt("No se pudo comprobar el estado."); }
 }
 async function refInit() {
   const body = $("ref-body"); if (!body) return;
@@ -1589,8 +1636,8 @@ async function renderApartado() {
   $("ajustes-body").innerHTML = `<p class="note" style="margin:0 0 .4rem">Si hay un error en tu nombre o especialidades, escríbenos para corregirlo.</p>
     <label class="chk"><input type="checkbox" id="av-chk" disabled><span>Avisarme por email cuando salgan plazas ofertadas en mis bolsas</span></label><p class="note" id="av-msg" role="status" style="margin:.2rem 0 0"></p>
     <label class="chk"><input type="checkbox" id="rs-chk" disabled><span>📊 Mandarme un resumen semanal (domingo por la tarde): cómo ha cambiado mi puesto y cuántas plazas han salido en mis bolsas</span></label><p class="note" id="rs-msg" role="status" style="margin:.2rem 0 0"></p>
-    <div class="panel" id="push-box" style="margin:.8rem 0 0"><b>🔔 Avisos en este dispositivo</b><p class="note" id="push-txt" style="margin:.3rem 0 .5rem">Comprobando…</p><button class="btn" id="push-btn" hidden>Activar notificaciones</button></div>
-    <div class="panel" id="tg-box" style="margin:.8rem 0 0"><b>📲 Avisos por Telegram</b><p class="note" id="tg-txt" style="margin:.3rem 0 .5rem">Comprobando…</p><a class="btn" id="tg-btn" target="_blank" rel="noopener" style="text-decoration:none" hidden>Recibir avisos en Telegram</a><button class="link" id="tg-quitar" hidden>Desvincular Telegram</button></div>
+    <div class="panel" id="push-box" style="margin:.8rem 0 0"><b>🔔 Avisos en este dispositivo</b><p class="note push-txt" style="margin:.3rem 0 .5rem">Comprobando…</p><button class="btn push-btn" hidden>Activar notificaciones</button></div>
+    <div class="panel" id="tg-box" style="margin:.8rem 0 0"><b>📲 Avisos por Telegram</b><p class="note tg-txt" style="margin:.3rem 0 .5rem">Comprobando…</p><a class="btn tg-btn" target="_blank" rel="noopener" style="text-decoration:none" hidden>Recibir avisos en Telegram</a><button class="link tg-quitar" hidden>Desvincular Telegram</button></div>
     <div class="panel" id="dom-box" style="margin:.8rem 0 0"><b>📍 Mi domicilio</b>
       <p class="note" style="margin:.3rem 0 .5rem">Sirve para calcular la distancia y el tiempo hasta cada centro. Solo guardamos una ubicación aproximada (coordenadas), <strong>no la dirección escrita</strong>. Puedes borrarla cuando quieras.</p>
       <p class="note" id="dom-txt" style="margin:0 0 .5rem"></p>
@@ -1611,8 +1658,9 @@ async function renderApartado() {
       <div class="filters" style="margin-top:.5rem"><label>Nombre en las listas <input id="adn-nom" type="text" autocomplete="off" placeholder="APELLIDO1 APELLIDO2, NOMBRE" style="min-width:min(22rem,80vw)"></label><button class="btn" id="adn-ok">Cambiar</button></div>
       <p class="note" style="margin:.6rem 0 .2rem">Ver cómo lo ve un usuario con el cobro activado:</p><div class="filters"><button class="btn" id="sim-p">Prueba (5 días)</button><button class="btn" id="sim-f">Prueba terminada</button><button class="btn" id="sim-n">Quitar simulación</button></div><p class="note" id="adn-msg" role="status"></p></details>` : "");  try {
     const pf = (await sb.from("perfiles").select("avisos").eq("id", USER.id).maybeSingle()).data;
-    const chk = $("av-chk"); chk.checked = !!(pf && pf.avisos === true); chk.disabled = false;
-    chk.onchange = async () => { const { error } = await sb.from("perfiles").upsert({ id: USER.id, avisos: chk.checked }); $("av-msg").textContent = error ? "No se pudo guardar: " + error.message : (chk.checked ? "Avisos activados." : "Avisos desactivados."); };
+    pintarEmailActivo(!!(pf && pf.avisos === true));
+    $("av-chk").onchange = () => emailToggle($("av-chk").checked);
+    document.querySelectorAll(".email-btn").forEach(b => b.onclick = () => emailToggle(!EMAIL_ACTIVO));
   } catch (e) {}
   try {
     const rs = $("rs-chk"), r0 = await sb.rpc("mi_resumen_activo");
@@ -1621,6 +1669,7 @@ async function renderApartado() {
       rs.onchange = async () => { const { data, error } = await sb.rpc("guardar_resumen", { p_on: rs.checked }); $("rs-msg").textContent = error || data !== "ok" ? "No se pudo guardar." : (rs.checked ? "Resumen semanal activado. Te llega por notificación (si la tienes activa) y por email (si tienes marcados los avisos por email)." : "Resumen semanal desactivado."); };
     } else $("rs-msg").textContent = "Disponible en breve.";
   } catch (e) {}
+  PUSH_ACTIVO = null; TG_ACTIVO = null; if ($("activa-box")) $("activa-box").hidden = false;
   pushInit(); domInit(); refInit(); tgInit();
   if (ADMIN && $("adesp")) $("adesp").onclick = () => pedirEsp(true);
   if (ADMIN) { $("sim-p").onclick = () => { SIM = "prueba"; renderApartado(); }; $("sim-f").onclick = () => { SIM = "fin"; renderApartado(); }; $("sim-n").onclick = () => { SIM = null; renderApartado(); }; }
